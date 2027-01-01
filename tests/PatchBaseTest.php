@@ -112,7 +112,6 @@ class PatchBaseTest extends TestCase
 
         $reflection = new \ReflectionClass($patch);
         $property = $reflection->getProperty('useTransaction');
-        $property->setAccessible(true);
 
         $this->assertTrue($property->getValue($patch));
     }
@@ -129,11 +128,9 @@ class PatchBaseTest extends TestCase
 
         $reflection1 = new \ReflectionClass($patchWithTransaction);
         $property1 = $reflection1->getProperty('useTransaction');
-        $property1->setAccessible(true);
 
         $reflection2 = new \ReflectionClass($patchWithoutTransaction);
         $property2 = $reflection2->getProperty('useTransaction');
-        $property2->setAccessible(true);
 
         $this->assertTrue($property1->getValue($patchWithTransaction));
         $this->assertFalse($property2->getValue($patchWithoutTransaction));

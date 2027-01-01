@@ -33,6 +33,8 @@ Or use environment variable:
 PATCHES_STOP_ON_ERROR=false
 ```
 
+This setting lets later patches in the same invocation run. The command returns a nonzero exit code if any patch failed. Subsequent normal runs stop while an unresolved failure remains, even with `--force`.
+
 ### Rollback Failures
 
 If a patch's `down()` method throws, rollback stops and rethrows the exception. The patch's database record is retained so you can correct the rollback and retry it. `stop_on_error` applies to running patches; rollback always stops on failure to preserve rollback order.
@@ -45,7 +47,7 @@ If a patch's `down()` method throws, rollback stops and rethrows the exception. 
 
 ### Automatic Error Capture
 
-When a patch fails, the following information is automatically captured:
+When `up()` fails, the package records a failed attempt. The default tracking settings also capture the following details.
 
 - Error message
 - Stack trace
@@ -56,7 +58,7 @@ When a patch fails, the following information is automatically captured:
 
 ### Database Storage
 
-Failed patches are stored in the patches table with:
+The patches table retains each failed attempt, including after a retry. A typical row includes these fields.
 
 ```php
 [
@@ -73,7 +75,7 @@ Failed patches are stored in the patches table with:
 # See all patches including failed ones
 php artisan patch:status
 
-# Filter only failed patches
+# Filter only unresolved failures
 php artisan patch:list --status=failed
 ```
 
@@ -285,36 +287,21 @@ foreach ($failed as $patch) {
 }
 ```
 
-### 3. Re-run Individual Patch
+### 3. Resolve failed attempts
 
-Create a temporary command to re-run a specific patch:
-
-```php
-// app/Console/Commands/RerunPatch.php
-public function handle()
-{
-    $patchName = $this->argument('patch');
-
-    // Delete old failed attempt
-    Patch::where('patch', $patchName)->delete();
-
-    // Re-run the patch
-    Artisan::call('patch');
-}
-```
-
----
+The database query above includes historical failures. To see current failures, run `php artisan patch:list --status=failed`. Use `--batch=N` to inspect an earlier attempt. Keep the history rows in place.
 
 ## Recovery Strategies
 
-### After a Failed Patch
+### After a failed `up()`
 
-1. **Review the error** in `patch:status` or database
-2. **Understand the cause** from error message and trace
-3. **Fix the data or code** that caused the failure
-4. **Rollback if needed** with `patch:rollback`
-5. **Fix the patch file** if it contains bugs
-6. **Re-run patches** with `php artisan patch`
+1. Check the logs and verify which database and external operations completed. A failed patch may already have applied some changes.
+2. Repair partial changes and correct each failed patch so it can safely run again. Restore any missing files.
+3. Preview `php artisan patch --retry-failed --dry-run`. This lists all unresolved failures in filename order and skips unrelated pending work.
+4. Run `php artisan patch --retry-failed` to record a new attempt for each selected patch. Add `--step` for a separate batch per attempt.
+5. Run `php artisan patch` after all retries succeed to apply new patches.
+
+Rollback only invokes `down()` on successfully applied patches. In a mixed batch, failed attempts remain available for retry. If the latest batch has only failures, the default rollback stops. Use `php artisan patch:rollback --last-successful` only when you intend to undo an earlier successful batch.
 
 ### Manual Intervention
 
@@ -349,10 +336,7 @@ php artisan patch
 
 ### 2. Backup Before Running
 
-```bash
-php artisan snapshot:create
-php artisan patch
-```
+Create a database backup with your usual backup tool and check that you can restore it before running a production patch.
 
 ### 3. Monitor Execution
 

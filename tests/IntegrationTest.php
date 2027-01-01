@@ -183,7 +183,7 @@ test('multiple patches with mixed success and failure', function () {
         }'
     );
 
-    $this->artisan('patch')->assertSuccessful();
+    $this->artisan('patch')->assertFailed();
 
     // Verify all executed
     expect(Patch::where('patch', '2024_01_01_000000_success_1')->where('status', 'success')->exists())->toBeTrue();
@@ -197,7 +197,7 @@ test('multiple patches with mixed success and failure', function () {
     // Verify status command
     \Illuminate\Support\Facades\Artisan::call('patch:status');
     $output = \Illuminate\Support\Facades\Artisan::output();
-    expect($output)->toContain('Ran: 3');
+    expect($output)->toContain('Ran: 2')->toContain('Failed: 1')->toContain('Pending: 0')->toContain('Total: 3');
 
     // Verify list filters
     \Illuminate\Support\Facades\Artisan::call('patch:list', ['--status' => 'success']);

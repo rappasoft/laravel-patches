@@ -28,4 +28,8 @@ This package generates patch files in the same fashion Laravel generates migrati
 - PHP 8.2+
 - Laravel 11.x - 13.x (Laravel 13 requires PHP 8.3+)
 
-Use patched Laravel 12.69+ or 13.30+ for production. Laravel 11 remains compatible, but its security support ended on March 12, 2026 and it has unresolved framework advisories. The Laravel 11 CI lane permits only those known advisories for compatibility testing; dependency security checks remain enabled for all other advisories and versions.
+Use the latest patched release of [a supported Laravel version](https://laravel.com/docs/releases#support-policy) and [a supported PHP version](https://www.php.net/supported-versions.php) in production. The Composer range still accepts Laravel 11 and PHP 8.2 for existing applications. Both have reached end of life. CI tests Laravel 12 on PHP 8.2 through 8.5 and Laravel 13 on PHP 8.3 through 8.6 with Composer advisory checks enabled.
+
+## Recovering a failed patch
+
+Run `php artisan patch:list --status=failed` and inspect all failed attempts for partial changes. Correct the data or code and check that each patch can safely run again. Preview `php artisan patch --retry-failed --dry-run`, then run `php artisan patch --retry-failed`. Once all retries succeed, run `php artisan patch` for new work. Failed attempts remain in the database.

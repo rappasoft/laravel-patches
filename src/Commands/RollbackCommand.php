@@ -5,7 +5,6 @@ namespace Rappasoft\LaravelPatches\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Console\ConfirmableTrait;
 use Illuminate\Contracts\Filesystem\FileNotFoundException;
-use Illuminate\Support\Arr;
 use Rappasoft\LaravelPatches\Patcher;
 use Rappasoft\LaravelPatches\Repository;
 
@@ -23,14 +22,16 @@ class RollbackCommand extends Command
      *
      * @var string
      */
-    protected $signature = 'patch:rollback {--step=0: The number of patches to be reverted}';
+    protected $signature = 'patch:rollback
+                {--step= : Number of successful patches to revert across batches}
+                {--last-successful : Roll back the latest batch with successful patches}';
 
     /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Rollback the last patch';
+    protected $description = 'Roll back successfully applied patches from the last batch';
 
     /**
      * The patcher instance.
@@ -72,71 +73,58 @@ class RollbackCommand extends Command
             return 1;
         }
 
-        $this->rollback();
+        if ($problem = $this->patcher->patchesTableProblem()) {
+            $this->error(__($problem));
 
-        return 0;
-    }
-
-    /**
-     * Rollback the appropriate patches
-     *
-     * @return array
-     * @throws FileNotFoundException
-     */
-    protected function rollback(): array
-    {
-        $patches = $this->getPatchesForRollback();
-
-        if (! count($patches)) {
-            $this->info('<info>Nothing to rollback.</info>');
-
-            return [];
+            return self::FAILURE;
         }
 
-        return $this->rollbackPatches($patches);
-    }
+        $step = $this->option('step');
+        $lastSuccessful = $this->option('last-successful');
+        $validStep = filter_var($step, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($this->input->hasParameterOption('--step') && ($lastSuccessful || ! $validStep)) {
+            $this->error('Use a positive --step value or --last-successful, never both.');
 
-    /**
-     * Decide which patch files to rollback and run their down methods
-     *
-     * @param $patches
-     *
-     * @return array
-     * @throws FileNotFoundException
-     */
-    protected function rollbackPatches($patches): array
-    {
-        $rolledBack = [];
+            return self::INVALID;
+        }
 
-        $this->patcher->requireFiles($files = $this->patcher->getPatchFiles($this->patcher->getPatchPaths()));
+        $patches = match (true) {
+            $step !== null => $this->repository->getPatches((int) $step),
+            $lastSuccessful => $this->repository->getLastSuccessful(),
+            default => $this->repository->getLast(),
+        };
 
-        foreach ($patches as $patch) {
-            $patch = (object) $patch;
+        if (! $patches) {
+            if ($step === null && ! $lastSuccessful && $this->repository->getFailed()) {
+                $this->warn('The latest batch has only failures. Use patch --retry-failed after review or patch:rollback --last-successful for earlier work.');
 
-            if (! $file = Arr::get($files, $patch->patch)) {
-                $this->line("<fg=red>Patch not found:</> {$patch->patch}");
-
-                continue;
+                return self::FAILURE;
             }
 
-            $rolledBack[] = $file;
+            $this->info('Nothing to rollback.');
 
-            $this->runDown($file, $patch);
+            return self::SUCCESS;
         }
 
-        return $rolledBack;
-    }
+        $files = $this->patcher->getPatchFiles($this->patcher->getPatchPaths());
+        $selected = [];
+        foreach ($patches as $patch) {
+            if (! isset($files[$patch->patch])) {
+                $this->error("Patch not found: {$patch->patch}");
 
-    /**
-     * Decide which patch files to choose for rollback based on passed in options
-     *
-     * @return array
-     */
-    protected function getPatchesForRollback(): array
-    {
-        $steps = (int)$this->option('step');
+                return self::FAILURE;
+            }
 
-        return $steps > 0 ? $this->repository->getPatches($steps) : $this->repository->getLast();
+            $selected[$patch->patch] = $files[$patch->patch];
+        }
+
+        // Check the entire selection before making the first change.
+        $this->patcher->requireFiles($selected);
+        foreach ($patches as $patch) {
+            $this->runDown($selected[$patch->patch], $patch);
+        }
+
+        return self::SUCCESS;
     }
 
     /**

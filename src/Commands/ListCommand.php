@@ -3,7 +3,6 @@
 namespace Rappasoft\LaravelPatches\Commands;
 
 use Illuminate\Console\Command;
-use Rappasoft\LaravelPatches\Models\Patch;
 use Rappasoft\LaravelPatches\Patcher;
 use Rappasoft\LaravelPatches\Repository;
 
@@ -15,7 +14,7 @@ class ListCommand extends Command
      * @var string
      */
     protected $signature = 'patch:list
-                {--status= : Filter by status (pending|ran|failed)}
+                {--status= : Filter by status (pending|success|ran|failed|rolled_back)}
                 {--batch= : Filter by batch number}
                 {--json : Output as JSON}';
 
@@ -56,36 +55,28 @@ class ListCommand extends Command
      */
     public function handle(): int
     {
-        if (! $this->patcher->patchesTableExists()) {
-            $this->error(__('The patches table does not exist, did you forget to migrate?'));
+        if ($problem = $this->patcher->patchesTableProblem()) {
+            $this->error(__($problem));
 
             return 1;
         }
 
+        $batch = $this->option('batch');
+        if ($this->input->hasParameterOption('--batch') && ! filter_var($batch, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+            $this->error('Provide a positive batch number.');
+
+            return self::INVALID;
+        }
+
         $files = $this->patcher->getPatchFiles($this->patcher->getPatchPaths());
+        $filter = $this->option('status');
+        $filter = $filter === 'ran' ? 'success' : $filter;
+
         $patches = [];
-
-        foreach ($files as $name => $file) {
-            $patchRecord = Patch::where('patch', $name)->first();
-
-            $patchInfo = [
-                'name' => $name,
-                'status' => $patchRecord ? $patchRecord->status : 'pending',
-                'batch' => $patchRecord?->batch,
-                'ran_on' => $patchRecord?->ran_on?->toDateTimeString(),
-                'execution_time_ms' => $patchRecord?->execution_time_ms,
-            ];
-
-            // Apply filters
-            if ($this->option('status') && $patchInfo['status'] !== $this->option('status')) {
-                continue;
+        foreach ($this->repository->statuses($files, $batch) as $patch) {
+            if ($filter === null || $patch['status'] === $filter) {
+                $patches[] = $patch;
             }
-
-            if ($this->option('batch') && $patchInfo['batch'] != $this->option('batch')) {
-                continue;
-            }
-
-            $patches[] = $patchInfo;
         }
 
         if (empty($patches)) {
@@ -113,6 +104,7 @@ class ListCommand extends Command
             $status = match ($patch['status']) {
                 'success' => '<fg=green>Success</>',
                 'failed' => '<fg=red>Failed</>',
+                'rolled_back' => '<fg=gray>Rolled back</>',
                 default => '<fg=yellow>Pending</>',
             };
 

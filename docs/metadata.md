@@ -7,7 +7,7 @@ Laravel Patches automatically tracks comprehensive metadata about patch executio
 
 ## Tracked Metadata
 
-Every patch execution automatically captures:
+Each `up()` attempt gets a separate row. The default settings capture these fields.
 
 - **execution_time_ms** - Duration in milliseconds
 - **memory_used_mb** - Peak memory usage
@@ -18,6 +18,12 @@ Every patch execution automatically captures:
 - **error_trace** - Full stack trace if failed
 - **log** - Custom log messages from `$this->log()`
 - **ran_on** - Timestamp of execution
+
+### Reading retry history
+
+The latest row for a patch determines its current state. Use `php artisan patch:list --batch=N --json` to view the status, timestamp, batch and duration recorded in an earlier batch. Failed rows retain their logs and configured error details.
+
+A successful rollback removes the applied record as before. For a patch with prior failures, it marks the applied record `rolled_back` instead. This preserves the previous failures as history. The file appears as pending and can run again. Both v4 migrations are required, even if optional metadata tracking is disabled.
 
 ## Configuration
 
@@ -36,7 +42,7 @@ return [
 ### Via Commands
 
 ```bash
-# See all metadata in table view
+# See current patch status and execution times
 php artisan patch:status
 
 # Get JSON output for processing
@@ -97,10 +103,7 @@ class UpdateUserEmails extends Patch
 }
 ```
 
-Descriptions appear in:
-- `patch:status` command output
-- Event payloads
-- Error messages
+The `PatchExecuting` event exposes the patch instance through `$event->instance`. Call `$event->instance->description()` in your own listener to display this description.
 
 ## Performance Analysis
 
@@ -124,7 +127,7 @@ $memoryHeavy = Patch::where('memory_used_mb', '>', 100)
 ```php
 $totalPatches = Patch::count();
 $failedPatches = Patch::where('status', 'failed')->count();
-$failureRate = ($failedPatches / $totalPatches) * 100;
+$failureRate = $totalPatches ? ($failedPatches / $totalPatches) * 100 : 0;
 ```
 
 ##  Monitoring Integration

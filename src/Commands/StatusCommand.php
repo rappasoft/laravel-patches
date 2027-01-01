@@ -3,7 +3,6 @@
 namespace Rappasoft\LaravelPatches\Commands;
 
 use Illuminate\Console\Command;
-use Rappasoft\LaravelPatches\Models\Patch;
 use Rappasoft\LaravelPatches\Patcher;
 use Rappasoft\LaravelPatches\Repository;
 
@@ -16,7 +15,7 @@ class StatusCommand extends Command
      */
     protected $signature = 'patch:status
                 {--pending : Show only pending patches}
-                {--ran : Show only ran patches}
+                {--ran : Show only successfully applied patches}
                 {--batch= : Filter by batch number}';
 
     /**
@@ -56,57 +55,45 @@ class StatusCommand extends Command
      */
     public function handle(): int
     {
-        if (! $this->patcher->patchesTableExists()) {
-            $this->error(__('The patches table does not exist, did you forget to migrate?'));
+        if ($problem = $this->patcher->patchesTableProblem()) {
+            $this->error(__($problem));
 
             return 1;
         }
 
+        $batch = $this->option('batch');
+        if ($this->input->hasParameterOption('--batch') && ! filter_var($batch, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+            $this->error('Provide a positive batch number.');
+
+            return self::INVALID;
+        }
+
         $files = $this->patcher->getPatchFiles($this->patcher->getPatchPaths());
-        $ran = collect($this->repository->getRan());
-
-        $headers = ['Status', 'Patch', 'Batch', 'Ran On', 'Time (ms)', 'Status'];
+        $headers = ['', 'Patch', 'Batch', 'Ran On', 'Time (ms)', 'Status'];
         $rows = [];
+        $totals = ['success' => 0, 'failed' => 0, 'pending' => 0, 'rolled_back' => 0];
 
-        foreach ($files as $name => $file) {
-            $patchRecord = Patch::where('patch', $name)->first();
-
-            if ($patchRecord) {
-                // Filter by options
-                if ($this->option('pending')) {
-                    continue;
-                }
-
-                if ($this->option('batch') && $patchRecord->batch != $this->option('batch')) {
-                    continue;
-                }
-
-                $status = $patchRecord->status === 'success' ? '<fg=green>✓</>' : '<fg=red>✗</>';
-                $statusText = $patchRecord->status === 'success' ? '<fg=green>Success</>' : '<fg=red>Failed</>';
-
-                $rows[] = [
-                    $status,
-                    $name,
-                    $patchRecord->batch,
-                    $patchRecord->ran_on ? $patchRecord->ran_on->format('Y-m-d H:i:s') : '-',
-                    $patchRecord->execution_time_ms ?? '-',
-                    $statusText,
-                ];
-            } else {
-                // Pending patch
-                if ($this->option('ran')) {
-                    continue;
-                }
-
-                $rows[] = [
-                    '<fg=yellow>⋯</>',
-                    $name,
-                    '<fg=gray>Pending</>',
-                    '-',
-                    '-',
-                    '<fg=yellow>Pending</>',
-                ];
+        foreach ($this->repository->statuses($files, $batch) as $patch) {
+            $status = $patch['status'];
+            if (($this->option('pending') && $status !== 'pending') || ($this->option('ran') && $status !== 'success')) {
+                continue;
             }
+
+            $totals[$status]++;
+            [$icon, $label] = match ($status) {
+                'success' => ['<fg=green>✓</>', '<fg=green>Success</>'],
+                'failed' => ['<fg=red>✗</>', '<fg=red>Failed</>'],
+                'rolled_back' => ['<fg=gray>↶</>', '<fg=gray>Rolled back</>'],
+                default => ['<fg=yellow>⋯</>', '<fg=yellow>Pending</>'],
+            };
+            $rows[] = [
+                $icon,
+                $patch['name'],
+                $patch['batch'] ?? '<fg=gray>Pending</>',
+                $patch['ran_on'] ?? '-',
+                $patch['execution_time_ms'] ?? '-',
+                $label,
+            ];
         }
 
         if (empty($rows)) {
@@ -117,14 +104,14 @@ class StatusCommand extends Command
 
         $this->table($headers, $rows);
 
-        // Summary
-        $totalRan = $ran->count();
-        $totalPending = count($files) - $totalRan;
-
         $this->newLine();
-        $this->line("<info>Ran:</info> {$totalRan}");
-        $this->line("<comment>Pending:</comment> {$totalPending}");
-        $this->line("Total: " . count($files));
+        $this->line("<info>Ran:</info> {$totals['success']}");
+        $this->line("<comment>Pending:</comment> {$totals['pending']}");
+        $this->line("<fg=red>Failed:</> {$totals['failed']}");
+        if ($totals['rolled_back']) {
+            $this->line("Rolled back: {$totals['rolled_back']}");
+        }
+        $this->line("Total: " . count($rows));
 
         return 0;
     }

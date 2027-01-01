@@ -7,7 +7,7 @@ Laravel Patches supports wrapping patch execution in database transactions, prov
 
 ## Overview
 
-When transactions are enabled, if a patch throws an exception, all database changes made by that patch are automatically rolled back.
+A transaction wraps each patch method individually. If the method throws, Laravel rolls back transactional changes on that connection. External calls, changes on other connections and statements that implicitly commit may need manual repair.
 
 ---
 
@@ -65,15 +65,12 @@ PATCHES_USE_TRANSACTIONS=true
 When `$useTransaction = true`:
 
 ```php
-DB::transaction(function () {
-   $patch->up();
+DB::transaction(function () use ($patch) {
+    $patch->up();
 });
 ```
 
-If an exception is thrown:
-1. All database changes are rolled back
-2. The exception is re-thrown
-3. No changes persist to the database
+If `up()` throws, Laravel rolls back the transaction. The command records the failure outside that transaction. It rethrows the exception by default. With `stop_on_error` disabled it continues and returns a nonzero exit code. A failed `down()` stops rollback and keeps the applied patch record.
 
 ---
 
