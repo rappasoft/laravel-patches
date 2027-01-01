@@ -31,15 +31,27 @@ To force the patches to run in production (deploy scripts, etc.):
 php artisan patch --force
 ```
 
+## Recovering a failure
+
+A failed `up()` blocks subsequent `patch` runs. Check `php artisan patch:list --status=failed`, repair any partial changes and verify that every failed patch is safe to repeat.
+
+```bash
+php artisan patch --retry-failed --dry-run
+php artisan patch --retry-failed
+php artisan patch
+```
+
+The last command applies any remaining new patches. Earlier failures stay in the execution history.
+
 ## Rolling Back Patches
 
-To rollback all patches of the last batch:
+To roll back successful patches in the last active batch, run the following command. A failed-only batch stops rollback. To deliberately reach the latest batch with successful patches, use `php artisan patch:rollback --last-successful`.
 
 ```bash
 php artisan patch:rollback
 ```
 
-To rollback the last X patches regardless of batch:
+To roll back up to X successful patches across batches, supply a positive integer.
 
 ```bash
 php artisan patch:rollback --step=X

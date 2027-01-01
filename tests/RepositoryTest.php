@@ -165,7 +165,6 @@ test('getCurrentUser returns console user with hostname', function () {
     $repository = new Repository();
     $reflection = new \ReflectionClass($repository);
     $method = $reflection->getMethod('getCurrentUser');
-    $method->setAccessible(true);
 
     $user = $method->invoke($repository);
 

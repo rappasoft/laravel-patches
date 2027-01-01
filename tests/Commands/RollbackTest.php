@@ -199,7 +199,7 @@ it('handles missing patch file during rollback', function () {
     expect($output)->toContain('Patch not found:')
         ->toContain('2021_01_01_000000_missing_patch');
 
-    // Should still remove the database record
+    // Keep the record until the missing file can be restored.
     expect(\Rappasoft\LaravelPatches\Models\Patch::count())->toBe(1);
 });
 

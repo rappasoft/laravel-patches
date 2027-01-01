@@ -2,6 +2,24 @@
 
 All notable changes to `laravel-patches` will be documented in this file.
 
+## 4.2.0 - 2027-01-01
+
+### Added
+- Preview and retry unresolved failures with `patch --retry-failed --dry-run` and `patch --retry-failed`. Each retry records a new attempt. Run `patch` separately to apply new work.
+- Use `patch:rollback --last-successful` to explicitly reach the latest successful batch across a failed-only batch.
+
+### Fixed
+- Roll back only successful attempts. Preserve failed attempts and their metadata, even after successful retry and rollback. Check for missing files before any rollback or retry.
+- Show the latest attempt per patch in status and list output, honor historical batch filters and count successes, failures and pending work separately.
+- Check both v4 migrations before running patch code. Dry runs skip loading patch files.
+- Remove obsolete reflection calls deprecated in PHP 8.5. Test supported Laravel 12 and 13 combinations through PHP 8.6 without advisory exceptions.
+
+### Upgrade notes
+- Review partial changes from failed patches before using `--retry-failed`. Unresolved failures block normal runs even with `--force`. With `stop_on_error=false`, later patches still run in the same invocation, but the exit status is nonzero if any patch failed.
+- Default rollback stops at a failed-only batch. `--step=N` counts only successful patches and requires a positive integer. If a patch has earlier failures, successful rollback keeps the applied row as `rolled_back` so older errors remain historical.
+- If you extend `RollbackCommand`, review overrides of the former protected methods `rollback`, `rollbackPatches` and `getPatchesForRollback`.
+- Existing v4 installations with both migrations need no new migration. The Composer range still permits Laravel 11 and PHP 8.2. Use currently supported, patched framework and runtime releases for production.
+
 ## 4.1.0 - 2026-10-09
 
 ### Added

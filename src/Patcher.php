@@ -68,6 +68,25 @@ class Patcher
     }
 
     /**
+     * Check both published migrations before any patch code can run.
+     */
+    public function patchesTableProblem(): ?string
+    {
+        if (! $this->patchesTableExists()) {
+            return 'The patches table does not exist, did you forget to migrate?';
+        }
+
+        if (! Schema::hasColumns(config('laravel-patches.table_name'), [
+            'id', 'patch', 'batch', 'log', 'ran_on', 'status', 'execution_time_ms',
+            'memory_used_mb', 'executed_by', 'environment', 'error_message', 'error_trace',
+        ])) {
+            return 'The patches table is incomplete. Publish and run the Laravel Patches metadata migration.';
+        }
+
+        return null;
+    }
+
+    /**
      * Return the array of paths to look through for patches
      *
      * @return array
@@ -241,9 +260,7 @@ class Patcher
         // Check if patch has useTransaction property
         if (property_exists($patch, 'useTransaction')) {
             $rp = new \ReflectionProperty($patch, 'useTransaction');
-            $rp->setAccessible(true);
-
-            if ($rp->getValue($patch) !== null) {
+            if ($rp->isInitialized($patch) && $rp->getValue($patch) !== null) {
                 return $rp->getValue($patch);
             }
         }

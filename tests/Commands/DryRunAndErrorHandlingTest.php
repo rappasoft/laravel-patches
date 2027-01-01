@@ -124,7 +124,7 @@ test('patch command continues on error when configured', function () {
         }'
     );
 
-    $this->artisan('patch')->assertSuccessful();
+    $this->artisan('patch')->assertFailed();
 
     expect(Patch::where('patch', '2024_01_01_000000_fails')->where('status', 'failed')->exists())->toBeTrue()
         ->and(Patch::where('patch', '2024_01_02_000000_succeeds')->where('status', 'success')->exists())->toBeTrue();

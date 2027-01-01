@@ -17,6 +17,8 @@ class PatchCommand extends Command
 {
     use ConfirmableTrait;
 
+    private bool $failed = false;
+
     /**
      * The name and signature of the console command.
      *
@@ -25,6 +27,7 @@ class PatchCommand extends Command
     protected $signature = 'patch
                 {--force : Force the operation to run when in production}
                 {--step : Force the patches to be run so they can be rolled back individually}
+                {--retry-failed : Retry only unresolved failures after reviewing partial changes}
                 {--dry-run : Preview patches without executing them}';
 
     /**
@@ -74,15 +77,35 @@ class PatchCommand extends Command
             return 1;
         }
 
-        if (! $this->patcher->patchesTableExists()) {
-            $this->error(__('The patches table does not exist, did you forget to migrate?'));
+        if ($problem = $this->patcher->patchesTableProblem()) {
+            $this->error(__($problem));
 
             return 1;
         }
 
         $files = $this->patcher->getPatchFiles($this->patcher->getPatchPaths());
 
-        $this->patcher->requireFiles($patches = $this->pendingPatches($files, $this->repository->getRan()));
+        $failed = $this->repository->getFailed();
+
+        if ($this->option('retry-failed')) {
+            $missing = array_diff($failed, array_keys($files));
+            if ($missing) {
+                $this->error('Restore missing failed patches before retrying: ' . implode(', ', $missing));
+
+                return self::FAILURE;
+            }
+
+            $patches = array_intersect_key($files, array_flip($failed));
+        } else {
+            if ($failed) {
+                $this->error('Unresolved failed patches: ' . implode(', ', $failed));
+                $this->warn('Check for partial changes before running patch --retry-failed.');
+
+                return self::FAILURE;
+            }
+
+            $patches = $this->pendingPatches($files, $this->repository->getRan());
+        }
 
         // Handle dry run mode
         if ($this->option('dry-run')) {
@@ -91,9 +114,11 @@ class PatchCommand extends Command
             return 0;
         }
 
+        $this->failed = false;
+        $this->patcher->requireFiles($patches);
         $this->runPending($patches);
 
-        return 0;
+        return $this->failed ? self::FAILURE : self::SUCCESS;
     }
 
     /**
@@ -177,6 +202,7 @@ class PatchCommand extends Command
         $runTime = number_format($result['executionTime'], 2);
 
         if ($result['exception']) {
+            $this->failed = true;
             $this->repository->log(
                 $name,
                 $batch,

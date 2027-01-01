@@ -23,7 +23,7 @@ This creates a timestamped patch file in `database/patches`.
 
 ### patch
 
-Run all pending patches:
+Run pending patches after resolving any previous failures. The command exits with a nonzero code if any patch fails, including when `stop_on_error` is disabled.
 
 ```bash
 php artisan patch
@@ -33,7 +33,8 @@ php artisan patch
 
 - `--force` - Force the operation to run in production
 - `--step` - Run each patch in its own batch (allows individual rollback)
-- `--dry-run` - Preview patches without executing them
+- `--dry-run` previews the selection without loading patch files
+- `--retry-failed` retries only unresolved failures in filename order. Review all partial changes first. Use `--dry-run` to check the selection and `--step` to give each retry a separate batch. Use a separate `patch` command to apply new work.
 
 **Examples:**
 
@@ -72,7 +73,7 @@ Total patches: 2
 
 ### patch:rollback
 
-Rollback the last batch of patches:
+Roll back successful patches from the latest active batch in reverse order. Failed `up()` attempts never run `down()`. If the latest batch contains only unresolved failures, the command stops without touching earlier batches. Restore any missing files before retrying a rollback.
 
 ```bash
 php artisan patch:rollback
@@ -80,7 +81,8 @@ php artisan patch:rollback
 
 **Options:**
 
-- `--step=X` - Rollback X number of patches
+- `--step=X` rolls back up to X successful patches across batches. Failures do not count toward this limit. X must be a positive integer.
+- `--last-successful` selects the most recent batch with successfully applied patches, even across a failed-only batch. Choose this flag or `--step` for explicit rollback selection.
 
 **Examples:**
 
@@ -90,6 +92,9 @@ php artisan patch:rollback
 
 # Rollback last 3 patches
 php artisan patch:rollback --step=3
+
+# Intentionally reach the most recent successful batch
+php artisan patch:rollback --last-successful
 ```
 
 ---
@@ -98,7 +103,7 @@ php artisan patch:rollback --step=3
 
 ### patch:status
 
-Display comprehensive status of all patches:
+Each patch appears once with its latest status. The totals count distinct patch names matching the filters. `--batch=N` shows recorded attempts from that batch, including earlier failures after a successful retry.
 
 ```bash
 php artisan patch:status
@@ -107,14 +112,14 @@ php artisan patch:status
 **Options:**
 
 - `--pending` - Show only pending patches
-- `--ran` - Show only executed patches
+- `--ran` - Show only successfully applied patches
 - `--batch=N` - Filter by batch number
 
 **Output Example:**
 
 ```
 ┌────────┬──────────────────────────────┬───────┬─────────────────────┬───────────┬─────────┐
-│ Status │ Patch                        │ Batch │ Ran On              │ Time (ms) │ Status  │
+│        │ Patch                        │ Batch │ Ran On              │ Time (ms) │ Status  │
 ├────────┼──────────────────────────────┼───────┼─────────────────────┼───────────┼─────────┤
 │ ✓      │ 2024_01_01_fix_users         │ 1     │ 2024-01-15 10:30:00 │ 145       │ Success │
 │ ✓      │ 2024_01_02_update_settings   │ 1     │ 2024-01-15 10:30:01 │ 89        │ Success │
@@ -123,6 +128,7 @@ php artisan patch:status
 
 Ran: 2
 Pending: 1
+Failed: 0
 Total: 3
 ```
 
@@ -132,7 +138,7 @@ Total: 3
 # Show only pending patches
 php artisan patch:status --pending
 
-# Show only executed patches
+# Show only successfully applied patches
 php artisan patch:status --ran
 
 # Show patches from batch 2
@@ -153,7 +159,7 @@ php artisan patch:list
 
 **Options:**
 
-- `--status=STATUS` - Filter by status (`pending`, `ran`, `failed`)
+- `--status=STATUS` - Filter by status (`pending`, `success` or its alias `ran`, `failed`, or `rolled_back` with `--batch`)
 - `--batch=N` - Filter by batch number
 - `--json` - Output as JSON
 

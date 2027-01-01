@@ -264,7 +264,6 @@ test('shouldUseTransaction checks patch property first', function () {
     $patcher = new Patcher(new Filesystem());
     $reflection = new \ReflectionClass($patcher);
     $method = $reflection->getMethod('shouldUseTransaction');
-    $method->setAccessible(true);
 
     $patch = new class extends Patch {
         protected bool $useTransaction = true;
@@ -279,7 +278,6 @@ test('shouldUseTransaction falls back to config', function () {
     $patcher = new Patcher(new Filesystem());
     $reflection = new \ReflectionClass($patcher);
     $method = $reflection->getMethod('shouldUseTransaction');
-    $method->setAccessible(true);
 
     $patch = new class extends Patch {};
 
@@ -292,7 +290,6 @@ test('shouldUseTransaction defaults to false', function () {
     $patcher = new Patcher(new Filesystem());
     $reflection = new \ReflectionClass($patcher);
     $method = $reflection->getMethod('shouldUseTransaction');
-    $method->setAccessible(true);
 
     $patch = new class extends Patch {};
 

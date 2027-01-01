@@ -2,6 +2,7 @@
 
 namespace Rappasoft\LaravelPatches;
 
+use Illuminate\Database\Eloquent\Builder;
 use Rappasoft\LaravelPatches\Models\Patch;
 
 /**
@@ -12,48 +13,101 @@ use Rappasoft\LaravelPatches\Models\Patch;
 class Repository
 {
     /**
-     * Get list of patches.
-     *
-     * @param  int  $steps
-     *
-     * @return array
+     * Each retry appends a new attempt. Select the latest before filtering
+     * by status so a previous failure cannot shadow a successful retry.
      */
+    private function latestAttempts(?int $batch = null): Builder
+    {
+        $ids = Patch::selectRaw('MAX(id)')->groupBy('patch');
+
+        if ($batch !== null) {
+            $ids->where('batch', $batch);
+        }
+
+        return Patch::whereIn('id', $ids);
+    }
+
     public function getPatches(int $steps): array
     {
-        $query = Patch::where('batch', '>=', '1');
-
-        return $query->orderBy('batch', 'desc')
-            ->orderBy('patch', 'desc')
-            ->take($steps)
-            ->get()
-            ->all();
+        return $this->latestAttempts()->where('status', 'success')
+            ->orderByDesc('batch')->orderByDesc('patch')
+            ->take($steps)->get()->all();
     }
 
-    /**
-     * Get the list of patches already ran
-     *
-     * @return array
-     */
     public function getRan(): array
     {
-        return Patch::orderBy('batch')
-            ->orderBy('patch')
-            ->pluck('patch')
-            ->all();
+        return $this->latestAttempts()->where('status', 'success')
+            ->orderBy('batch')->orderBy('patch')->pluck('patch')->all();
+    }
+
+    public function getFailed(): array
+    {
+        return $this->latestAttempts()->where('status', 'failed')
+            ->orderBy('patch')->pluck('patch')->all();
     }
 
     /**
-     * Get the last patches batch.
-     *
-     * @return array
+     * An unresolved, failed-only batch must not implicitly roll back older work.
      */
     public function getLast(): array
     {
-        $query = Patch::where('batch', $this->getLastBatchNumber());
+        $batch = $this->latestAttempts()->whereIn('status', ['success', 'failed'])->max('batch');
 
-        return $query->orderBy('patch', 'desc')
-            ->get()
-            ->all();
+        return $this->successfulInBatch($batch);
+    }
+
+    public function getLastSuccessful(): array
+    {
+        $batch = $this->latestAttempts()->where('status', 'success')->max('batch');
+
+        return $this->successfulInBatch($batch);
+    }
+
+    private function successfulInBatch(?int $batch): array
+    {
+        if ($batch === null) {
+            return [];
+        }
+
+        return $this->latestAttempts()->where('batch', $batch)->where('status', 'success')
+            ->orderByDesc('patch')->get()->all();
+    }
+
+    /**
+     * Share a single view of execution metadata across both reporting commands.
+     * A batch filter shows the recorded attempt even after a later retry.
+     */
+    public function statuses(array $files, ?int $batch = null): array
+    {
+        $records = $this->latestAttempts($batch)
+            ->get(['patch', 'status', 'batch', 'ran_on', 'execution_time_ms'])->keyBy('patch');
+        $names = $records->keys();
+
+        if ($batch === null) {
+            $names = $names->merge(array_keys($files))->unique();
+        }
+
+        $rows = [];
+        foreach ($names->sort() as $name) {
+            $record = $records->get($name);
+            if ($batch === null && $record?->status === 'rolled_back') {
+                if (! isset($files[$name])) {
+                    continue;
+                }
+
+                $record = null;
+            }
+
+            $rows[] = [
+                'name' => $name,
+                'status' => $record?->status ?? 'pending',
+                'batch' => $record?->batch,
+                'ran_on' => $record?->ran_on?->toDateTimeString(),
+                'execution_time_ms' => $record?->execution_time_ms,
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -134,7 +188,20 @@ class Repository
      */
     public function delete(object $patch): void
     {
-        Patch::where('patch', $patch->patch)->delete();
+        $record = Patch::where('patch', $patch->patch)->where('status', 'success');
+        if (isset($patch->id)) {
+            $record->whereKey($patch->id);
+        }
+
+        // Keep a marker after rolling back a retry. Deleting it would make a
+        // previous failure look unresolved. Never erase its log or exception.
+        if (Patch::where('patch', $patch->patch)->where('status', 'failed')->exists()) {
+            $record->update(['status' => 'rolled_back']);
+
+            return;
+        }
+
+        $record->delete();
     }
 
     /**
